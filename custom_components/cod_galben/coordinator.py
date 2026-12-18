@@ -34,6 +34,7 @@ from .const import (
     URL_NOWCASTING_GIS,
     county_label,
 )
+from .locality import home_uat
 from .svg_overlays import build_county_geojson_from_svg, merge_svg_overlays_into_geojson
 from .www_store import (
     async_ensure_gis_assets,
@@ -177,7 +178,17 @@ class CodGalbenCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         clear_geojson_from_summary(avertizare)
         clear_geojson_from_summary(nowcasting)
 
+        home = self.hass.states.get("zone.home")
+        attrs = home.attributes if home else {}
+        lat = attrs.get("latitude", self.hass.config.latitude)
+        lon = attrs.get("longitude", self.hass.config.longitude)
+        locality = None
+        if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+            locality = await self.hass.async_add_executor_job(
+                home_uat, self.county, lat, lon
+            )
         return {
+            "localitate": locality,
             "county": self.county,
             "county_name": self.county_name,
             "map_ids": map_ids,

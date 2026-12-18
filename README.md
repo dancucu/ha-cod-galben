@@ -156,3 +156,11 @@ Proiect comunitar, neafiliat ANM. Datele aparțin Administrației Naționale de 
 ## Licență
 
 MIT
+
+## Localitatea casei în avertizări și nowcasting
+
+Din 1.4.0, cele două entități binare includ atributul `localitate`. Integrarea caută punctul `zone.home` în limitele administrative ale județului configurat. Dacă zona lipsește, folosește coordonatele din configurația Home Assistant. Calculul este local. Coordonatele nu sunt trimise unui serviciu de geocodare și nu apar în atributele integrării. Numele unității administrative devine vizibil celor care pot citi entitățile.
+
+Pentru sate se afișează comuna, iar pentru București se afișează municipiul. Dacă punctul este în afara județului sau harta lipsește, atributul rămâne gol. Avertizările se filtrează în continuare pe județ. Evidențierea în text nu confirmă că o adresă se află în zona afectată.
+
+Pentru carduri existente, actualizează șabloanele din [avertizări](examples/lovelace_card_avertizare_meteo.yaml) și [nowcasting](examples/lovelace_card_nowcasting.yaml), adaptând ID-urile entităților. Numele este evidențiat doar dacă apare în mesaj. Vezi [sursa și licența hărții](custom_components/cod_galben/UAT.md).

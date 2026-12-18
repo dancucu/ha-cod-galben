@@ -120,9 +120,52 @@ entities:
                 .normalize('NFD')
                 .replace(/[\u0300-\u036f]/g, '')
                 .toLowerCase();
+              const highlightLocal = (text, color, names, bareNames) => {
+                const escaped = escapeHtml(text);
+                if (!escaped) return '';
+                const skipBefore = /(?:nord-estul|nord-vestul|sud-estul|sud-vestul|nordul|sudul|estul|vestul)\s+$/i;
+                const isWord = (ch) => ch && /[0-9A-Za-zĂÂÎȘȚăâîșțŞşŢţ]/.test(ch);
+                const all = [];
+                [judet, bin?.attributes?.localitate, ...(names || [])].forEach((n) => { const s = String(n || '').trim(); if (s) all.push({ s, bare: false }); });
+                (bareNames || []).forEach((n) => { const s = String(n || '').trim(); if (s) all.push({ s, bare: true }); });
+                all.sort((a, b) => b.s.length - a.s.length);
+                const ranges = [];
+                const fold = v => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+                const lower = fold(escaped);
+                for (const item of all) {
+                  const needle = escapeHtml(item.s);
+                  const nl = fold(needle);
+                  if (!nl) continue;
+                  let from = 0;
+                  while (from <= lower.length - nl.length) {
+                    const idx = lower.indexOf(nl, from);
+                    if (idx < 0) break;
+                    from = idx + 1;
+                    const beforeCh = idx === 0 ? '' : escaped[idx - 1];
+                    const afterCh = idx + needle.length >= escaped.length ? '' : escaped[idx + needle.length];
+                    if (isWord(beforeCh) || isWord(afterCh)) continue;
+                    if (ranges.some((r) => !(idx + needle.length <= r.start || idx >= r.end))) continue;
+                    if (item.bare) {
+                      const prefix = escaped.slice(Math.max(0, idx - 24), idx);
+                      if (skipBefore.test(prefix)) continue;
+                    }
+                    ranges.push({ start: idx, end: idx + needle.length });
+                  }
+                }
+                ranges.sort((a, b) => a.start - b.start);
+                let out = '';
+                let cursor = 0;
+                const open = `<b style="color:${color};font-weight:800;">`;
+                for (const r of ranges) {
+                  out += escaped.slice(cursor, r.start) + open + escaped.slice(r.start, r.end) + '</b>';
+                  cursor = r.end;
+                }
+                return out + escaped.slice(cursor);
+              };
+
               const judetFold = foldAscii(judet);
               const countyHeaderRe = new RegExp(
-                'judetul\\s+' + judetFold.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*:'
+                'judetul\\s+' + judetFold.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*[:;]'
               );
               const warnings = warningsAll.filter((w) =>
                 countyHeaderRe.test(foldAscii(stripHtml(w.zona || '')))
@@ -146,14 +189,14 @@ entities:
                   : '';
                 html += `<div style="margin-bottom:16px;border-left:4px solid ${c};padding-left:10px;">`;
                 html += `<div style="font-weight:900;color:${c};text-transform:uppercase;margin-bottom:6px;">${titlu}${badge(w.level)}${idx}</div>`;
-                html += `<div style="margin-bottom:6px;"><b style="color:${c}">Județ:</b> ${judet}</div>`;
+                html += `<div style="margin-bottom:6px;"><b style="color:${c}">Județ: ${escapeHtml(judet)}</b></div>`;
                 html += `<div style="margin-bottom:6px;"><b style="color:${c}">Interval:</b> ${escapeHtml(iv)}</div>`;
                 if (zona) {
-                  html += `<div style="margin-bottom:6px;"><b style="color:${c}">Zonă:</b> ${escapeHtml(zona)}</div>`;
+                  html += `<div style="margin-bottom:6px;"><b style="color:${c}">Zonă:</b> ${highlightLocal(zona, c, [], [])}</div>`;
                 }
-                html += `<div style="margin-bottom:6px;"><b style="color:${c}">Fenomene:</b> ${escapeHtml(fen)}</div>`;
+                html += `<div style="margin-bottom:6px;"><b style="color:${c}">Fenomene:</b> ${highlightLocal(fen, c, [], [])}</div>`;
                 if (detalii && detalii !== stripHtml(fen)) {
-                  html += `<div style="margin-top:8px;line-height:1.45;font-size:13px;"><b style="color:${c}">Detalii:</b> ${escapeHtml(detalii)}</div>`;
+                  html += `<div style="margin-top:8px;line-height:1.45;font-size:13px;"><b style="color:${c}">Detalii:</b> ${highlightLocal(detalii, c, [], [])}</div>`;
                 }
                 html += `</div>`;
               }

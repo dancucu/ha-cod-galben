@@ -99,7 +99,12 @@ class CodGalbenBinarySensor(CoordinatorEntity[CodGalbenCoordinator], BinarySenso
         block = (self.coordinator.data or {}).get(bucket) or {}
         data = self.coordinator.data or {}
         highlight = county_highlight_data(self.coordinator.county)
+        locality = data.get("localitate")
+        names = list(highlight["highlight_names"])
+        if locality and locality not in names:
+            names.append(locality)
         return {
+            "localitate": locality,
             "nivel": block.get("nivel"),
             "fenomene": block.get("fenomene"),
             "valabil_de": block.get("valabil_de"),
@@ -115,6 +120,6 @@ class CodGalbenBinarySensor(CoordinatorEntity[CodGalbenCoordinator], BinarySenso
             "judet": self.coordinator.county,
             "judet_nume": self.coordinator.county_name,
             "regiune": highlight["regiune"],
-            "highlight_names": highlight["highlight_names"],
+            "highlight_names": names,
             "highlight_bare_names": highlight["highlight_bare_names"],
         }

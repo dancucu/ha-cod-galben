@@ -167,14 +167,15 @@ entities:
             const skipBefore = /(?:nord-estul|nord-vestul|sud-estul|sud-vestul|nordul|sudul|estul|vestul)\s+$/i;
             const isWord = (ch) => ch && /[0-9A-Za-zĂÂÎȘȚăâîșțŞşŢţ]/.test(ch);
             const all = [];
-            (names || []).forEach((n) => { const s = String(n || '').trim(); if (s) all.push({ s, bare: false }); });
+            [judet, bin?.attributes?.localitate, ...(names || [])].forEach((n) => { const s = String(n || '').trim(); if (s) all.push({ s, bare: false }); });
             (bareNames || []).forEach((n) => { const s = String(n || '').trim(); if (s) all.push({ s, bare: true }); });
             all.sort((a, b) => b.s.length - a.s.length);
             const ranges = [];
-            const lower = escaped.toLowerCase();
+            const fold = v => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+            const lower = fold(escaped);
             for (const item of all) {
               const needle = escapeHtml(item.s);
-              const nl = needle.toLowerCase();
+              const nl = fold(needle);
               if (!nl) continue;
               let from = 0;
               while (from <= lower.length - nl.length) {
@@ -235,9 +236,9 @@ entities:
             const mesaj = mesajLabel(w, i, warnings.length);
             html += `<div style="margin-bottom:16px;border-left:4px solid ${c};padding-left:10px;">`;
             html += `<div style="font-weight:900;color:${c};text-transform:uppercase;margin-bottom:6px;">${titlu}${badge(w.level)}${mesaj ? `<span style="opacity:0.85;margin-left:8px;font-size:12px;font-weight:700;">${mesaj}</span>` : ''}</div>`;
-            html += `<div style="margin-bottom:6px;"><b style="color:${c}">Județ:</b> ${judet}</div>`;
+            html += `<div style="margin-bottom:6px;"><b style="color:${c}">Județ: ${escapeHtml(judet)}</b></div>`;
             html += `<div style="margin-bottom:6px;"><b style="color:${c}">Interval:</b> ${iv}</div>`;
-            html += `<div style="margin-bottom:6px;"><b style="color:${c}">Fenomene:</b> ${fen}</div>`;
+            html += `<div style="margin-bottom:6px;"><b style="color:${c}">Fenomene:</b> ${highlightLocal(fen,c,[],[])}</div>`;
             if (detalii) {
               const hlNames = bin?.attributes?.highlight_names || [
                 'sud-estul Moldovei', 'sudul Moldovei', 'Galațiului', 'Galatiului', judet, 'Galati',
