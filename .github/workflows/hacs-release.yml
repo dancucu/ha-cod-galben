@@ -1,0 +1,38 @@
+name: Package Cod Galben for HACS
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
+          persist-credentials: false
+      - name: Validate version and package integration
+        run: |
+          set -euo pipefail
+          test "v$(jq -r .version custom_components/cod_galben/manifest.json)" = "$TAG"
+          jq -e '.zip_release == true and .filename == "cod_galben.zip"' hacs.json
+          git archive --format=zip -o cod_galben.zip HEAD:custom_components/cod_galben
+          unzip -tq cod_galben.zip
+      - name: Attach ZIP without replacing existing downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          names=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          if ! grep -Fxq cod_galben.zip <<< "$names"; then
+            gh release upload "$TAG" cod_galben.zip
+          fi
