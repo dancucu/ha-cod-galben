@@ -1,5 +1,7 @@
 {
   "name": "Cod Galben",
   "render_readme": true,
+  "zip_release": true,
+  "filename": "cod_galben.zip",
   "homeassistant": "2024.1.0"
 }
