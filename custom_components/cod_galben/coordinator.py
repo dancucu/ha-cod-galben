@@ -38,6 +38,7 @@ from .svg_overlays import build_county_geojson_from_svg, merge_svg_overlays_into
 from .www_store import (
     async_ensure_gis_assets,
     async_write_official_svgs,
+    async_prune_stale_maps,
     async_write_warning_geojson,
     clear_geojson_from_summary,
     official_svg_on_disk,
@@ -129,13 +130,14 @@ class CodGalbenCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     seen.add(key)
 
         map_ids: list[str] = []
+        page_html = ""
         try:
             page_html = await self._async_fetch_text(session, URL_AVERTIZARI_PAGE)
             map_ids = extract_map_ids_from_html(page_html)
         except (aiohttp.ClientError, TimeoutError, UpdateFailed) as err:
             _LOGGER.warning("Avertizări page (map IDs) fetch failed: %s", err)
 
-        assign_map_ids(avertizare_hits, map_ids)
+        assign_map_ids(avertizare_hits, map_ids, page_html)
         for hit in avertizare_hits:
             if hit.map_id:
                 hit.official_map_path = official_svg_local_url(str(hit.map_id))
@@ -161,6 +163,14 @@ class CodGalbenCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         await async_write_official_svgs(self.hass, svg_cache)
         await async_ensure_gis_assets(self.hass)
         await async_write_warning_geojson(self.hass, avertizare_hits)
+        # Drop previous warning maps so www/ does not grow unbounded
+        # Keep only maps tied to currently active warning hits
+        active_map_ids = {
+            str(h.map_id) for h in avertizare_hits if h.map_id
+        } | {
+            str(h.map_id) for h in nowcasting_hits if getattr(h, "map_id", None)
+        }
+        await async_prune_stale_maps(self.hass, active_map_ids)
 
         avertizare = summarize_hits(avertizare_hits)
         nowcasting = summarize_hits(nowcasting_hits)

@@ -126,6 +126,90 @@ async def async_write_official_svgs(
     await hass.async_add_executor_job(_write)
 
 
+
+async def async_prune_stale_maps(
+    hass: HomeAssistant, keep_ids: set[str]
+) -> dict[str, int]:
+    """Keep only current ANM SVG/GIS maps; refresh harta_anm_local.svg.
+
+    Called after each poll so a new warning does not leave old harta_anm_*.svg
+    and gis_* files accumulating under www/ and www/cod_galben/.
+    """
+
+    keep = {str(x) for x in keep_ids if x}
+
+    def _prune() -> dict[str, int]:
+        www = Path(hass.config.path("www"))
+        gis_dir = www_gis_dir(hass)
+        gis_dir.mkdir(parents=True, exist_ok=True)
+
+        deleted_svg = 0
+        deleted_gis = 0
+
+        # Refresh Lovelace fixed path BEFORE deletes (needed when keep is empty)
+        local_path = www / "harta_anm_local.svg"
+        candidates: list[tuple[int, Path]] = []
+        for folder in (gis_dir, www):
+            for path in folder.glob("harta_anm_*.svg"):
+                map_id = path.stem[len("harta_anm_"):]
+                if map_id == "local" or not map_id.isdigit():
+                    continue
+                if keep and map_id not in keep:
+                    continue
+                try:
+                    candidates.append((int(map_id), path))
+                except ValueError:
+                    continue
+        if candidates:
+            candidates.sort(key=lambda item: item[0])
+            newest = candidates[-1][1]
+            try:
+                shutil.copy2(newest, local_path)
+            except OSError as err:
+                _LOGGER.warning("Could not refresh %s: %s", local_path, err)
+
+        # When no active warning maps, keep only the newest numbered SVG
+        retain = set(keep)
+        if not retain and candidates:
+            retain.add(str(candidates[-1][0]))
+
+        # Numbered official SVGs in both locations
+        for folder in (www, gis_dir):
+            for path in folder.glob("harta_anm_*.svg"):
+                map_id = path.stem[len("harta_anm_"):]
+                if map_id == "local":
+                    continue
+                if map_id in retain:
+                    continue
+                try:
+                    path.unlink()
+                    deleted_svg += 1
+                except OSError as err:
+                    _LOGGER.warning("Could not delete stale SVG %s: %s", path, err)
+
+        # GIS JSON/SVG for maps no longer active
+        for path in list(gis_dir.glob("gis_*.json")) + list(gis_dir.glob("gis_*.svg")):
+            map_id = path.stem[len("gis_"):] if path.stem.startswith("gis_") else ""
+            if map_id in retain:
+                continue
+            try:
+                path.unlink()
+                deleted_gis += 1
+            except OSError as err:
+                _LOGGER.warning("Could not delete stale GIS %s: %s", path, err)
+
+        if deleted_svg or deleted_gis:
+            _LOGGER.info(
+                "Pruned stale ANM maps: %s SVG, %s GIS (kept ids=%s)",
+                deleted_svg,
+                deleted_gis,
+                sorted(keep) if keep else "none",
+            )
+        return {"deleted_svg": deleted_svg, "deleted_gis": deleted_gis}
+
+    return await hass.async_add_executor_job(_prune)
+
+
 async def async_write_warning_geojson(
     hass: HomeAssistant, hits: list[WarningHit]
 ) -> None:

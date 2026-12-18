@@ -90,28 +90,113 @@ def extract_map_ids_from_html(html: str) -> list[str]:
     return out
 
 
-def assign_map_ids(hits: list[WarningHit], map_ids: list[str]) -> None:
-    """Attach map_id/map_url to hits using MESAJ N/M index into national map list."""
-    if not map_ids:
+def _norm_match_text(raw: str) -> str:
+    """Plain text for matching a warning body to the ANM HTML map block."""
+    text = unescape(raw or "")
+    text = _TAG_RE.sub(" ", text)
+    text = text.replace("\xa0", " ")
+    return _SPACE_RE.sub(" ", text).casefold()
+
+
+def extract_map_blocks(html: str) -> list[tuple[str, str]]:
+    """Ordered (map_id, preceding text) from the ANM avertizări page."""
+    parts = re.split(r"id_avertizare=(\d+)", html or "")
+    blocks: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for i in range(1, len(parts), 2):
+        mid = parts[i]
+        if mid in seen:
+            continue
+        seen.add(mid)
+        blocks.append((mid, _norm_match_text(parts[i - 1])[-4000:]))
+    return blocks
+
+
+def _match_map_by_text(
+    hit: WarningHit, blocks: list[tuple[str, str]]
+) -> str | None:
+    """Pick the official map whose HTML block contains this warning's text.
+
+    ANM dropped the 'MESAJ N/M' index from many bulletins. The page still
+    places each message immediately before its harta.svg.php image.
+    """
+    blob = _norm_match_text(
+        " ".join(
+            part
+            for part in (hit.mesaj, hit.message_excerpt, hit.interval_text)
+            if part
+        )
+    )
+    if len(blob) < 40 or not blocks:
+        return None
+    size, step = 70, 50
+    windows = [
+        blob[start : start + size]
+        for start in range(0, max(1, len(blob) - size + 1), step)
+        if len(blob[start : start + size]) >= 40
+    ]
+    if not windows:
+        windows = [blob[:120]]
+    best_id: str | None = None
+    best = 0
+    second = 0
+    for mid, block in blocks:
+        score = sum(1 for window in windows if window in block)
+        if score > best:
+            second = best
+            best = score
+            best_id = mid
+        elif score > second:
+            second = score
+    if best >= 1 and best > second:
+        return best_id
+    return None
+
+
+def _apply_map_id(hit: WarningHit, map_id: str) -> None:
+    hit.map_id = map_id
+    hit.map_url = URL_HARTA_SVG.format(id=hit.map_id)
+    hit.gis_map_path = f"/local/cod_galben/gis_{hit.map_id}.json"
+    hit.official_map_path = f"/local/cod_galben/harta_anm_{hit.map_id}.svg"
+
+
+def assign_map_ids(
+    hits: list[WarningHit],
+    map_ids: list[str],
+    page_html: str | None = None,
+) -> None:
+    """Attach map_id/map_url to hits.
+
+    Prefer the legacy MESAJ N/M index. When that marker is absent, match the
+    warning text against the HTML block that precedes each official map.
+    """
+    blocks = extract_map_blocks(page_html or "")
+    if not map_ids and not blocks:
         return
 
     for hit in hits:
-        if hit.source != "avertizare":
+        if hit.source != "avertizare" or hit.map_id:
             continue
         nr = hit.mesaj_nr
         if nr is None:
             m = _MESAJ_NUM_RE.search(hit.message_excerpt or "") or _MESAJ_NUM_RE.search(
                 hit.mesaj or ""
             )
-            if not m:
+            if m:
+                nr = int(m.group(1))
+        if nr is not None and map_ids:
+            idx = nr - 1
+            if 0 <= idx < len(map_ids):
+                _apply_map_id(hit, map_ids[idx])
                 continue
-            nr = int(m.group(1))
-        idx = nr - 1
-        if 0 <= idx < len(map_ids):
-            hit.map_id = map_ids[idx]
-            hit.map_url = URL_HARTA_SVG.format(id=hit.map_id)
-            hit.gis_map_path = f"/local/cod_galben/gis_{hit.map_id}.json"
-            hit.official_map_path = f"/local/cod_galben/harta_anm_{hit.map_id}.svg"
+        matched = _match_map_by_text(hit, blocks)
+        if matched:
+            _apply_map_id(hit, matched)
+            _LOGGER.debug(
+                "Matched %s warning to official ANM map %s by text",
+                hit.level,
+                matched,
+            )
 
 
 def _strip_html(raw: str) -> str:
